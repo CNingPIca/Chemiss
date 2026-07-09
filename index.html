@@ -2309,7 +2309,9 @@
                                 return;
                             }
                             this.game._onRemoteMessage(msg);
-                        } catch (_) {}
+                        } catch (e) {
+                            console.error('[MQTT] 处理收到的消息失败', e, payload && payload.toString && payload.toString());
+                        }
                     });
                     this.client.on('error', (e) => {
                         console.error('[MQTT] 连接错误', e);
@@ -2381,7 +2383,9 @@
                         try {
                             this.send({ type: 'goodbye' });
                             this.client.end(true);
-                        } catch (_) {}
+                        } catch (e) {
+                            console.warn('[MQTT] 断开连接时出错', e);
+                        }
                         this.client = null;
                     }
                     this.connected = false;
@@ -7421,7 +7425,7 @@
                 const title = typeof I18N !== 'undefined' ? I18N.t(key) : (hidden ? '显示侧边栏' : '隐藏侧边栏');
                 if (orig) { orig.title = title; orig.classList.toggle('active', hidden); }
                 if (clone) { clone.title = title; clone.classList.toggle('active', hidden); }
-                try { localStorage.setItem('chemiss_sidebar_hidden', hidden ? '1' : ''); } catch(e) {}
+                try { localStorage.setItem('chemiss_sidebar_hidden', hidden ? '1' : ''); } catch(e) { console.warn('[侧边栏] 保存侧边栏显示状态失败', e); }
             }
             const btnSidebar = document.getElementById('btnSidebar');
             if (btnSidebar) {
@@ -7431,7 +7435,7 @@
                     if (localStorage.getItem('chemiss_sidebar_hidden') === '1') {
                         toggleSidebar();
                     }
-                } catch(e) {}
+                } catch(e) { console.warn('[侧边栏] 恢复侧边栏显示状态失败', e); }
             }
             // 移动端浮动按钮
             const sbMobile = document.getElementById('sidebarMobileToggle');
@@ -7904,12 +7908,14 @@
                                 return;
                             }
                         }
-                    } catch (_) {}
+                    } catch (e) {
+                        console.warn('[主题] 读取已保存主题失败，使用默认主题', e);
+                    }
                     // 无已保存主题：不覆盖默认CSS变量，保留dark-mode等CSS规则优先
                 }
 
                 function save() {
-                    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(current)); } catch (_) {}
+                    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(current)); } catch (e) { console.warn('[主题] 保存主题失败', e); }
                 }
 
                 function apply() {
