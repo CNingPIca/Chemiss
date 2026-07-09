@@ -1652,7 +1652,7 @@
         <div class="modal" id="nuclearModalContent"></div>
     </div>
     <!-- 联机弹窗 -->
-    <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js" async crossorigin="anonymous" onload="window._mqttLoaded=true" onerror="window._mqttError=true;console.error('mqtt.js 加载失败')"></script>
+    <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js" async crossorigin="anonymous" integrity="sha384-u4uqeACkFcoKl57rBQJHVGDd1pqhW4w8X3WjTu1ZksPdxoLqdt34jpoNkJisE25W" onload="window._mqttLoaded=true" onerror="window._mqttError=true;console.error('mqtt.js 加载失败')"></script>
     <div class="modal-overlay online-modal" id="onlineModal">
         <div class="modal">
             <h3 style="margin:0 0 8px;color:#b0908a;" id="onlineModalTitle">联机对战</h3>
@@ -1868,6 +1868,12 @@
     <script>
         (function() {
             const BOARD_SIZE = 8;
+            // HTML 转义：用于任何插入 innerHTML 的动态文本，防止 XSS（尤其是联机远程数据）
+            function escapeHtml(v) {
+                return String(v == null ? '' : v).replace(/[&<>"'`]/g, c => ({
+                    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;', '`': '&#96;'
+                }[c]));
+            }
             const COLOR_WHITE = 'white';
             const COLOR_BLACK = 'black';
             const METAL = 'metal';
@@ -4367,6 +4373,20 @@
                 }
 
                 // ========== 联机消息处理 ==========
+                // 清洗联机远程传来的同位素规格：优先采用本地可信同位素数据，
+                // 丢弃对方传入的任意 name/decay 等字段，防止其经日志/棋盘渲染注入 HTML(XSS)
+                _sanitizeIsotopeSpec(newKey, spec){
+                    if (!spec || typeof spec !== 'object') return null;
+                    const mass = Number(spec.mass);
+                    if (!Number.isFinite(mass)) return null;
+                    const list = (typeof ISOTOPES !== 'undefined' && ISOTOPES[newKey]) || [];
+                    const trusted = list.find(i => i.mass === mass);
+                    if (trusted) {
+                        return { mass: trusted.mass, radio: !!trusted.radio, halfLife: Number(trusted.halfLife)||0, decay: trusted.decay||null, name: trusted.name||null };
+                    }
+                    const DECAYS = ['alpha','beta','gamma'];
+                    return { mass, radio: !!spec.radio, halfLife: Number(spec.halfLife)||0, decay: DECAYS.includes(spec.decay) ? spec.decay : null, name: null };
+                }
                 _onRemoteMessage(msg){
                     if (!this.onlineMode || !this.onlineManager) return; // 断开后忽略残余消息
                     if (!msg || typeof msg.type !== 'string') return;
@@ -4471,7 +4491,7 @@
                                     this.addLog('[安全] 拒绝非法核变（不在底线）'); break;
                                 }
                                 if (!PIECE_DEFS[msg.newKey] || msg.newKey === 'H') break;
-                                this.nuclearTransform(piece, msg.newKey, msg.isotopeSpec||null);
+                                this.nuclearTransform(piece, msg.newKey, this._sanitizeIsotopeSpec(msg.newKey, msg.isotopeSpec));
                                 this.endTurn(true);
                                 break;
                             }
@@ -6097,8 +6117,8 @@
                             }
                             const pieceEl=document.createElement('div');
                             pieceEl.className='piece ' + (piece.color===COLOR_WHITE?'white-piece':'black-piece');
-                            const massLabel = piece.mass ? `<sup style="font-size:0.5em;">${piece.mass}</sup>` : '';
-                            pieceEl.innerHTML=`<span class="symbol">${massLabel}${piece.symbol}</span><span class="info-tiny">${piece.electroneg.toFixed(1)}</span>`;
+                            const massLabel = piece.mass ? `<sup style="font-size:0.5em;">${escapeHtml(piece.mass)}</sup>` : '';
+                            pieceEl.innerHTML=`<span class="symbol">${massLabel}${escapeHtml(piece.symbol)}</span><span class="info-tiny">${piece.electroneg.toFixed(1)}</span>`;
                             // 动画期间：使用移动前的角标状态，避免新获得的电荷/电子角标提前显示
                             const badgeState = (animEntry && animEntry.prevBadges)
                                 ? animEntry.prevBadges
@@ -6168,7 +6188,7 @@
                         return `<div class="bond-item">${typeName}: ${p1.symbol}(${c1})↔${p2.symbol}(${c2}) [+${b.shared}e⁻]</div>`;
                     }).filter(s=>s).join('') : (enBond ? 'No bonds' : '暂无键合');
                     const lp=document.getElementById('logPanel');
-                    lp.innerHTML=this.logEntries.slice(-25).map(l=>`<div class="log-entry">[R${l.round}] ${l.msg}</div>`).join('');
+                    lp.innerHTML=this.logEntries.slice(-25).map(l=>`<div class="log-entry">[R${escapeHtml(l.round)}] ${escapeHtml(l.msg)}</div>`).join('');
                     lp.scrollTop=lp.scrollHeight;
                     // 由棋盘点击替代，隐藏旧按钮
                     document.getElementById('btnGiveElectron').style.display='none';
