@@ -1,0 +1,8 @@
+{
+  "all": false,
+  "extension": [".js", ".html"],
+  "include": ["index.html"],
+  "exclude": ["tests/**"],
+  "reporter": ["text", "html", "lcov"],
+  "report-dir": "coverage"
+}
