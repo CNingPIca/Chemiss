@@ -7208,6 +7208,18 @@
             const game = new ChemissGame();
             window.game = game;
 
+            // ── 测试钩子：仅当显式设置 window.__CHEMISS_EXPOSE_INTERNALS__ 时暴露内部类/常量，
+            //    供单元测试使用；生产环境该标志未定义，此处为无操作。──
+            if (typeof window !== 'undefined' && window.__CHEMISS_EXPOSE_INTERNALS__) {
+                window.__CHEMISS__ = {
+                    PIECE_DEFS, Z_TO_KEY, PT_POS, NUCLEAR_TARGETS, ISOTOPES, DEFAULT_ISOTOPE,
+                    Piece, OnlineManager, ChessClock, ChemissAI, PostGameAnalyzer, ChemissGame, I18N,
+                    BOARD_SIZE, COLOR_WHITE, COLOR_BLACK, METAL, NONMETAL,
+                    ALL_DIRS, PRIORITY_EVEN, PRIORITY_ODD,
+                    game
+                };
+            }
+
             // 带动画的modal关闭
             function closeModal(overlay) {
                 if (!overlay.classList.contains('active')) return;
