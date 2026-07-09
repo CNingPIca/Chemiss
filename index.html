@@ -2109,6 +2109,28 @@
                 DEFAULT_ISOTOPE[k]=stable.mass;
             }
 
+            // ========== 共享工具函数 ==========
+            // 八隅体上限：氢王(H)为 2，其余为 8
+            function octetLimit(piece) { return piece.isHydrogenKing ? 2 : 8; }
+            // 对方颜色
+            function opponentColor(color) { return color === COLOR_WHITE ? COLOR_BLACK : COLOR_WHITE; }
+            // 是否为金属-非金属配对（顺序无关）
+            function isMetalNonmetalPair(a, b) {
+                return (a.group === METAL && b.group === NONMETAL) ||
+                       (a.group === NONMETAL && b.group === METAL);
+            }
+            // 并查集（Union-Find）
+            function makeUnionFind() {
+                const parent = new Map();
+                const find = (x) => {
+                    if (!parent.has(x)) parent.set(x, x);
+                    if (parent.get(x) !== x) parent.set(x, find(parent.get(x)));
+                    return parent.get(x);
+                };
+                const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent.set(ra, rb); };
+                return { parent, find, union };
+            }
+
             class Piece {
                 constructor(defKey, color, id, isotopeSpec) {
                     const def = PIECE_DEFS[defKey];
@@ -2575,7 +2597,7 @@
                         }
                     }
                     score += myMobility * 0.55;
-                    this.game.currentTurn = this.color==='white'?'black':'white';
+                    this.game.currentTurn = opponentColor(this.color);
                     let oppMobility = 0;
                     for (const p of oppPieces) {
                         if (p.row<0||p.col<0||p.stunned||p.totalElectrons<=0) continue;
@@ -2645,7 +2667,7 @@
                     }
                     if (oppH && oppH.row>=0) {
                         const n = this.game.getAdjacentPieces(oppH.row, oppH.col);
-                        const oppColor = this.color === 'white' ? 'black' : 'white';
+                        const oppColor = opponentColor(this.color);
                         const oppFriends = n.filter(x => x.color === oppColor).length;
                         const oppFoes = n.filter(x => x.color === this.color).length;
                         score -= oppFriends * 40;
@@ -2720,7 +2742,7 @@
                     }
 
                     // === 12. RADIOACTIVE THREAT (完全对称) ===
-                    const oppColor = this.color === 'white' ? 'black' : 'white';
+                    const oppColor = opponentColor(this.color);
                     for (const p of myPieces) {
                         if (p.radioactive && p.row>=0) {
                             const n = this.game.getAdjacentPieces(p.row, p.col);
@@ -2743,7 +2765,7 @@
                     // === 13. BOND COMPLETENESS (完全对称) ===
                     for (const p of myPieces) {
                         if (p.row<0||p.col<0) continue;
-                        const octet = p.isHydrogenKing ? 2 : 8;
+                        const octet = octetLimit(p);
                         const currentElectrons = p.valence + (p.sharedElectrons||0) + (p.bonusElectrons||0);
                         const completion = Math.min(currentElectrons / octet, 1.5);
                         score += completion * 6.5;
@@ -2751,7 +2773,7 @@
                     }
                     for (const p of oppPieces) {
                         if (p.row<0||p.col<0) continue;
-                        const octet = p.isHydrogenKing ? 2 : 8;
+                        const octet = octetLimit(p);
                         const currentElectrons = p.valence + (p.sharedElectrons||0) + (p.bonusElectrons||0);
                         const completion = Math.min(currentElectrons / octet, 1.5);
                         score -= completion * 6.5;
@@ -2764,8 +2786,7 @@
                         const adj = this.game.getAdjacentPieces(p.row, p.col);
                         for (const n of adj) {
                             if (n.color === this.color) continue;
-                            if ((p.group === METAL && n.group === NONMETAL) ||
-                                (p.group === NONMETAL && n.group === METAL)) {
+                            if (isMetalNonmetalPair(p, n)) {
                                 const metal = p.group === METAL ? p : n;
                                 const nonmetal = p.group === NONMETAL ? p : n;
                                 if (this.game.judgeBondType(metal, nonmetal) === 'ionic') {
@@ -2779,8 +2800,7 @@
                         const adj = this.game.getAdjacentPieces(p.row, p.col);
                         for (const n of adj) {
                             if (n.color !== this.color) continue;
-                            if ((p.group === METAL && n.group === NONMETAL) ||
-                                (p.group === NONMETAL && n.group === METAL)) {
+                            if (isMetalNonmetalPair(p, n)) {
                                 const metal = p.group === METAL ? p : n;
                                 const nonmetal = p.group === NONMETAL ? p : n;
                                 if (this.game.judgeBondType(metal, nonmetal) === 'ionic') {
@@ -2809,13 +2829,13 @@
                     for (const p of myPieces) {
                         if (p.row<0||p.group!==METAL||p.totalElectrons<=0) continue;
                         const canGive = this.game.getAdjacentPieces(p.row, p.col)
-                            .some(n => n.color===this.color && n.group===NONMETAL && !n.noble && n.totalElectrons<(n.isHydrogenKing?2:8));
+                            .some(n => n.color===this.color && n.group===NONMETAL && !n.noble && n.totalElectrons<(octetLimit(n)));
                         if (canGive) score += 5;
                     }
                     for (const p of oppPieces) {
                         if (p.row<0||p.group!==METAL||p.totalElectrons<=0) continue;
                         const canGive = this.game.getAdjacentPieces(p.row, p.col)
-                            .some(n => n.color===oppColor && n.group===NONMETAL && !n.noble && n.totalElectrons<(n.isHydrogenKing?2:8));
+                            .some(n => n.color===oppColor && n.group===NONMETAL && !n.noble && n.totalElectrons<(octetLimit(n)));
                         if (canGive) score -= 5;
                     }
 
@@ -3039,7 +3059,7 @@
                     if (depth >= 3 && ply > 0 && !this._isZugzwangPosition()) {
                         const R = depth >= 6 ? 3 : 2;
                         const snapshot = this._snapshot();
-                        this.game.currentTurn = (this.game.currentTurn === 'white' ? 'black' : 'white');
+                        this.game.currentTurn = (opponentColor(this.game.currentTurn));
                         const nullScore = this.search(depth - 1 - R, alpha, beta, !isMaximizing, ply + 1);
                         this._restore(snapshot);
                         if (isMaximizing && nullScore >= beta) return beta;
@@ -3212,7 +3232,7 @@
                             const cai = colorArr.indexOf(liPiece);
                             if (cai >= 0) colorArr[cai] = np;
                             this.game.updateAllBonds();
-                            this.game.currentTurn = this.game.currentTurn === 'white' ? 'black' : 'white';
+                            this.game.currentTurn = opponentColor(this.game.currentTurn);
                             const score = this.evaluate();
                             // 恢复（snapshot恢复后还需恢复Li棋子核心属性）
                             this._restore(snapshot);
@@ -3387,8 +3407,7 @@
                             this.game.gameOver = true;
                             this.game.winner = piece.color;
                         }
-                        const isMetalNonmetal = (piece.group === METAL && captured.group === NONMETAL) ||
-                                                (captured.group === METAL && piece.group === NONMETAL);
+                        const isMetalNonmetal = isMetalNonmetalPair(piece, captured);
                         let isIonicTmp = false;
                         if (isMetalNonmetal) {
                             const metal = piece.group === METAL ? piece : captured;
@@ -3414,7 +3433,7 @@
                     this.game.board[move.row][move.col] = piece;
                     this.game.updateAllBonds();
                     if (!this.game.gameOver) {
-                        this.game.currentTurn = this.game.currentTurn === 'white' ? 'black' : 'white';
+                        this.game.currentTurn = opponentColor(this.game.currentTurn);
                     }
                 }
             }
@@ -3718,13 +3737,12 @@
                         const dc = Math.abs(p.col - atCol);
                         if (dr > 1 || dc > 1 || (dr === 0 && dc === 0)) continue;
                         // 金属-非金属：用judgeBondType判定；离子键→直接吃子(不显示为成键候选)；共价键→显示候选
-                        if ((selectedPiece.group === METAL && p.group === NONMETAL) ||
-                            (selectedPiece.group === NONMETAL && p.group === METAL)) {
+                        if (isMetalNonmetalPair(selectedPiece, p)) {
                             const metal = selectedPiece.group === METAL ? selectedPiece : p;
                             const nonmetal = selectedPiece.group === NONMETAL ? selectedPiece : p;
                             if (this.judgeBondType(metal, nonmetal) === 'ionic') continue;
-                            const octetSel = selectedPiece.isHydrogenKing ? 2 : 8;
-                            const octetP = p.isHydrogenKing ? 2 : 8;
+                            const octetSel = octetLimit(selectedPiece);
+                            const octetP = octetLimit(p);
                             const needSel = octetSel - selectedPiece.totalElectrons;
                             const needP = octetP - p.totalElectrons;
                             const sharedE = Math.min(Math.max(0, needSel), Math.max(0, needP));
@@ -3739,8 +3757,8 @@
                         }
                         // 共价键候选
                         if (selectedPiece.group === NONMETAL && p.group === NONMETAL) {
-                            const octetSel = selectedPiece.isHydrogenKing ? 2 : 8;
-                            const octetP = p.isHydrogenKing ? 2 : 8;
+                            const octetSel = octetLimit(selectedPiece);
+                            const octetP = octetLimit(p);
                             const needSel = octetSel - selectedPiece.totalElectrons;
                             const needP = octetP - p.totalElectrons;
                             const sharedE = Math.min(Math.max(0, needSel), Math.max(0, needP));
@@ -3811,8 +3829,8 @@
                                 candidates.push({ p1: p.id, p2: n.id, type: 'metallic', shared: 1, enDiff });
                             } else if (bothNonMetal) {
                                 // 共价键
-                                const octetP = p.isHydrogenKing ? 2 : 8;
-                                const octetN = n.isHydrogenKing ? 2 : 8;
+                                const octetP = octetLimit(p);
+                                const octetN = octetLimit(n);
                                 const needP = octetP - p.totalElectrons;
                                 const needN = octetN - n.totalElectrons;
                                 const sharedE = Math.min(Math.max(0, needP), Math.max(0, needN));
@@ -3876,13 +3894,7 @@
                     const metallicBonds = this.bonds.filter(b => b.type === 'metallic');
                     if (metallicBonds.length === 0) return;
                     // Union-Find 识别连通集群
-                    const parent = new Map();
-                    const find = (x) => {
-                        if (!parent.has(x)) parent.set(x, x);
-                        if (parent.get(x) !== x) parent.set(x, find(parent.get(x)));
-                        return parent.get(x);
-                    };
-                    const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent.set(ra, rb); };
+                    const { find, union } = makeUnionFind();
                     for (const b of metallicBonds) union(b.p1, b.p2);
                     const clusters = new Map();
                     const allMetalIds = new Set(metallicBonds.flatMap(b => [b.p1, b.p2]));
@@ -3992,8 +4004,7 @@
                     if (attacker.color === defender.color) return false;
                     if (attacker.noble || defender.noble) return false; // 稀有气体不参与吃子
                     // 金属-非金属：用judgeBondType判定离子键（直接吃）还是共价键（需键合）
-                    const isMetalNonmetal = (attacker.group === METAL && defender.group === NONMETAL) ||
-                                            (attacker.group === NONMETAL && defender.group === METAL);
+                    const isMetalNonmetal = isMetalNonmetalPair(attacker, defender);
                     if (isMetalNonmetal) {
                         const metal = attacker.group === METAL ? attacker : defender;
                         const nonmetal = attacker.group === NONMETAL ? attacker : defender;
@@ -4075,13 +4086,7 @@
                                         this._scheduleTimeout(() => {
                                             if (tgt && this.pieces.includes(tgt) && !this.tryFissionOnHit(tgt, 'β射线')) {
                                                 const ch = this._detRand(this.roundNumber * 9973 + tgt.id * 137 + piece.id * 31 + fi) < 0.5 ? 1 : -1;
-                                                if (tgt.isHydrogenKing) {
-                                                    const maxBonus = Math.max(0, 2 - tgt.valence - tgt.sharedElectrons - tgt.bonusElectrons);
-                                                    const clamped = Math.max(0, Math.min(tgt.bonusElectrons + ch, maxBonus) - tgt.bonusElectrons);
-                                                    this._addBonusElectrons(tgt, clamped, 3);
-                                                } else {
-                                                    this._addBonusElectrons(tgt, ch, 3);
-                                                }
+                                                this._applyBetaBonusElectron(tgt, ch);
                                             }
                                             this.updateUI();
                                         }, d);
@@ -4096,8 +4101,7 @@
                 handleCapture(attacker, defender) {
                     // 用judgeBondType判定金属-非金属间的键型（离子/共价）
                     let isIonic = false;
-                    if ((attacker.group === METAL && defender.group === NONMETAL) ||
-                        (attacker.group === NONMETAL && defender.group === METAL)) {
+                    if (isMetalNonmetalPair(attacker, defender)) {
                         const metal = attacker.group === METAL ? attacker : defender;
                         const nonmetal = attacker.group === NONMETAL ? attacker : defender;
                         isIonic = this.judgeBondType(metal, nonmetal) === 'ionic';
@@ -4148,13 +4152,7 @@
                                 if (!t || !this.pieces.includes(t)) return;
                                 if (this.tryFissionOnHit(t, 'β射线')) return;
                                 const change = this._detRand(this.roundNumber * 8363 + t.id * 233 + source.id * 41 + s) < 0.5 ? 1 : -1;
-                                if (t.isHydrogenKing) {
-                                    const maxBonus = Math.max(0, 2 - t.valence - t.sharedElectrons - t.bonusElectrons);
-                                    const clamped = Math.max(0, Math.min(t.bonusElectrons + change, maxBonus) - t.bonusElectrons);
-                                    this._addBonusElectrons(t, clamped, 3);
-                                } else {
-                                    this._addBonusElectrons(t, change, 3);
-                                }
+                                this._applyBetaBonusElectron(t, change);
                                 this.addLog(`β射线(离子键溢出)击中${this.nuclideText(t.symbol,t.mass)}，额外电子${change>0?'+1':'-1'}(3回合)`);
                                 this.updateUI();
                             }, hitStep * 120 + 350);
@@ -4616,7 +4614,7 @@
                 transformPiece(piece, newKey) {
                     if (!PIECE_DEFS[newKey]) return null;
                     if (piece.isHydrogenKing) {
-                        this.gameOver = true; this.winner = piece.color === COLOR_WHITE ? COLOR_BLACK : COLOR_WHITE;
+                        this.gameOver = true; this.winner = opponentColor(piece.color);
                         this.addLog(`氢王(H)因嬗变消失，${this.winner==='white'?'白方':'黑方'}获胜`);
                         this.removePiece(piece); return null;
                     }
@@ -4780,13 +4778,7 @@
                                 if (!target || !this.pieces.includes(target)) return;
                                 if (this.tryFissionOnHit(target, 'β射线')) return;
                                 const change = this._detRand(this.roundNumber * 8363 + target.id * 233 + source.id * 41 + hitStep) < 0.5 ? 1 : -1;
-                                if (target.isHydrogenKing) {
-                                    const maxBonus = Math.max(0, 2 - target.valence - target.sharedElectrons - target.bonusElectrons);
-                                    const clamped = Math.max(0, Math.min(target.bonusElectrons + change, maxBonus) - target.bonusElectrons);
-                                    this._addBonusElectrons(target, clamped, 3);
-                                } else {
-                                    this._addBonusElectrons(target, change, 3);
-                                }
+                                this._applyBetaBonusElectron(target, change);
                                 this.addLog(`β射线击中${this.nuclideText(target.symbol,target.mass)}，额外电子${change > 0 ? '+1' : '-1'}(3回合)`);
                                 this.updateUI();
                             }, hitStep * 120 + 350);
@@ -4856,7 +4848,7 @@
                     }
                     this.addLog(` ${piece.symbol}(Z=${piece.Z})发生裂变！`);
                     if (piece.isHydrogenKing) {
-                        this.gameOver = true; this.winner = piece.color === COLOR_WHITE ? COLOR_BLACK : COLOR_WHITE;
+                        this.gameOver = true; this.winner = opponentColor(piece.color);
                         this.addLog(`氢王(H)因裂变消失，${this.winner==='white'?'白方':'黑方'}获胜`);
                     }
                     this.removePiece(piece);
@@ -4886,6 +4878,16 @@
                     this.rebuildAllBonds();
                 }
 
+                // β射线额外电子：氢王(H)需按八隅体上限钳制，其余直接增减
+                _applyBetaBonusElectron(piece, change) {
+                    if (piece.isHydrogenKing) {
+                        const maxBonus = Math.max(0, octetLimit(piece) - piece.valence - piece.sharedElectrons - piece.bonusElectrons);
+                        const clamped = Math.max(0, Math.min(piece.bonusElectrons + change, maxBonus) - piece.bonusElectrons);
+                        this._addBonusElectrons(piece, clamped, 3);
+                    } else {
+                        this._addBonusElectrons(piece, change, 3);
+                    }
+                }
                 // 安全添加额外电子：同时维护批次追踪，每批独立过期
                 _addBonusElectrons(piece, amount, rounds) {
                     if (amount === 0) return;
@@ -4975,7 +4977,7 @@
                             this.addLog(drawMsg);
                             this.updateUI(); break;
                         }
-                        this.currentTurn = this.currentTurn === COLOR_WHITE ? COLOR_BLACK : COLOR_WHITE;
+                        this.currentTurn = opponentColor(this.currentTurn);
                         if (this.currentTurn === COLOR_WHITE){ this.roundNumber++; this.decrementTimers(); }
                         this.selectedPiece = null; this.legalMoves = [];
                         this.updateAllBonds();
@@ -5776,9 +5778,7 @@
 
                 // 计算金属簇键标识符（不实际渲染）
                 _getMetallicClusterKeys(metallicBonds) {
-                    const parent = new Map();
-                    const find = (x) => { if (!parent.has(x)) parent.set(x, x); if (parent.get(x) !== x) parent.set(x, find(parent.get(x))); return parent.get(x); };
-                    const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent.set(ra, rb); };
+                    const { find, union } = makeUnionFind();
                     for (const b of metallicBonds) union(b.p1, b.p2);
                     const clusters = new Map();
                     for (const id of new Set(metallicBonds.flatMap(b => [b.p1, b.p2]))) {
@@ -5797,9 +5797,7 @@
                 // includeKeys: 可选Set，仅渲染指定key的集群（增量更新用）
                 _renderMetallicClusters(overlay, metallicBonds, includeKeys = null) {
                     const mKeys = [];
-                    const parent = new Map();
-                    const find = (x) => { if (!parent.has(x)) parent.set(x, x); if (parent.get(x) !== x) parent.set(x, find(parent.get(x))); return parent.get(x); };
-                    const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent.set(ra, rb); };
+                    const { find, union } = makeUnionFind();
                     for (const b of metallicBonds) union(b.p1, b.p2);
 
                     const clusters = new Map();
@@ -7275,7 +7273,7 @@
                 if (game.aiMode) {
                     // 解析选中的AI执子颜色
                     if (aiColorSelection === 'auto') {
-                        game.aiColor = game.currentTurn === 'white' ? 'black' : 'white';
+                        game.aiColor = opponentColor(game.currentTurn);
                     } else {
                         game.aiColor = aiColorSelection;
                     }
@@ -7306,7 +7304,7 @@
                 // 如果AI模式已开启，立即更新AI颜色
                 if (game.aiMode) {
                     if (aiColorSelection === 'auto') {
-                        game.aiColor = game.currentTurn === 'white' ? 'black' : 'white';
+                        game.aiColor = opponentColor(game.currentTurn);
                     } else {
                         game.aiColor = aiColorSelection;
                     }
